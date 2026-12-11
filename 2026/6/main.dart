@@ -6,6 +6,8 @@ void main(List<String> args) {
   final graph = parseInput(rawInput);
   print(graph);
   final result = findCenterId(graph);
+  final exMat = graphToMatrix(graph);
+  print(exMat);
   print(result);
   final data = File('data.txt');
   final rawData = data.readAsStringSync();
@@ -13,6 +15,98 @@ void main(List<String> args) {
   final dataResult = findCenterId(dataGraph);
   print(dataResult);
   // 1609 too high
+}
+
+int coordinatesOf(int id) {
+  // find out coordinate of corner
+  // find requested coordinate using same border navigating method
+  return 0;
+}
+
+List<List<int>> graphToMatrix(Map<int, Set<int>> graph) {
+  // first find corner
+  int cornerId = -1;
+  for (var e in graph.entries) {
+    if (e.value.length == 2) {
+      cornerId = e.key;
+      break;
+    }
+  }
+  int n = 1;
+  int act = cornerId;
+  bool reachOtherCorner = false;
+  Set<int> visited = {act};
+  while (!reachOtherCorner) {
+    reachOtherCorner = true;
+    for (int connId in graph[act]!) {
+      if (graph[connId]!.length < 4 && !visited.contains(connId)) {
+        act = connId;
+        visited.add(connId);
+        n++;
+        if (graph[connId]!.length != 2) reachOtherCorner = false;
+        break;
+      }
+    }
+  }
+  act = cornerId;
+  visited = {act};
+  bool foundCenter = false;
+  List<int> orderedIds = [act];
+  while (!foundCenter) {
+    Set<int> currentVisitedBorder = {act};
+    bool foundAnother = true;
+    while (foundAnother) {
+      foundAnother = false;
+      for (int connId in graph[act]!) {
+        if (visited.contains(connId) || currentVisitedBorder.contains(connId))
+          continue;
+        int options = 0;
+        for (int curr in graph[connId]!) {
+          if (!visited.contains(curr)) {
+            options++;
+          }
+        }
+        if (options == 0) {
+          foundCenter = true;
+          act = connId;
+          orderedIds.add(connId);
+          break;
+        }
+        if (options < 4) {
+          act = connId;
+          foundAnother = true;
+          orderedIds.add(connId);
+          currentVisitedBorder.add(connId);
+          break;
+        }
+      }
+    }
+    visited.addAll(currentVisitedBorder);
+  }
+  final List<List<int>> result = List.generate(
+    n,
+    (_) => List.generate(n, (_) => 0),
+  );
+  print(orderedIds);
+  print(orderedIds.length);
+  ({int i, int j}) normalCoords = (i: 0, j: 0);
+  Set<({int i, int j})> visitedCoords = {};
+  bool doI = false;
+  bool inc = true;
+  for (int k = 0; k < orderedIds.length; k++) {
+    visitedCoords.add(normalCoords);
+    result[normalCoords.i][normalCoords.j] = orderedIds[k];
+    if (doI) {
+      if (inc) {
+        normalCoords = (i: normalCoords.i + 1, j: normalCoords.j);
+      } else {
+        normalCoords = (i: normalCoords.i - 1, j: normalCoords.j);
+      }
+      final next
+      if (normalCoords.i >= n - 1) {}
+    } else {}
+  }
+  return result;
 }
 
 int findCenterId(Map<int, Set<int>> graph) {
@@ -54,7 +148,6 @@ int findCenterId(Map<int, Set<int>> graph) {
         }
       }
     }
-    print(currentVisitedBorder);
     visited.addAll(currentVisitedBorder);
   }
   return act;
@@ -87,7 +180,6 @@ int findCenterIdOld(Map<int, Set<int>> graph) {
       }
     }
   }
-  print(n);
   final int movs = n ~/ 2;
   act = cornerId;
   visited = {act};
