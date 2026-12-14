@@ -33,7 +33,7 @@ bool test(String path, int expected) {
 int minimumSteps(Map<String, Room> rooms) {
   final int n = rooms['T']!.mundane.length;
   final totalM = pow(n, 10).toInt();
-  Map<(Position, Position), int> baseBfs(String id) {
+  PathCosts baseBfs(String id) {
     final lab = rooms[id]!.mundane;
     final Set<Position> entries =
         List.generate(
@@ -43,10 +43,10 @@ int minimumSteps(Map<String, Room> rooms) {
             .fold<Set<Position>>({}, (a, b) => {...a, ...b})
             .where((p) => lab[p.y][p.x] == CellType.path)
             .toSet();
-    Map<(Position, Position), int> findPathsFromEntry(Position entry) {
+    PathCosts findPathsFromEntry(Position entry) {
       final q = <(Position, int)>[(entry, 0)];
       final visited = <Position>{};
-      final r = <(Position, Position), int>{};
+      final r = <Position, Map<Position, int>>{};
       const Set<Position> moves = {
         (x: -1, y: 0),
         (x: 1, y: 0),
@@ -66,125 +66,216 @@ int minimumSteps(Map<String, Room> rooms) {
         final curr = q.removeLast();
         visited.add(curr.$1);
         if (isBorder(curr.$1) && curr.$1 != entry) {
-          if (r[(entry, curr.$1)] == null || r[(entry, curr.$1)]! > curr.$2) {
-            r[(entry, curr.$1)] = curr.$2;
+          if (r[entry] == null ||
+              (r[entry]![curr.$1] ?? maxInteger) > curr.$2) {
+            r[entry] ??= {};
+            r[entry]![curr.$1] = curr.$2;
           }
         }
         q.addAll(possibleMoves(curr.$1).map((e) => (e, curr.$2 + 1)));
       }
-      return r;
+      return (paths: r, labDimension: lab.length);
     }
 
-    return entries
-        .map(findPathsFromEntry)
-        .fold<Map<(Position, Position), int>>(
-          {},
-          (a, b) => {
-            ...a,
-            ...Map.fromEntries(
-              b.keys.map<MapEntry<(Position, Position), int>>(
-                (key) => MapEntry(
-                  key,
-                  min(a[key] ?? maxInteger, b[key] ?? maxInteger),
-                ),
-              ),
-            ),
-          },
-        );
+    final result = entries.map(findPathsFromEntry).fold<PathCosts>((
+      labDimension: 0,
+      paths: {},
+    ), mergePathCosts);
+    applyPathSymmetry(result);
+    return result;
   }
 
-  /// res = recursive extensions
-  Map<(Position, Position), int> paths(String id, int res) {
-    // TODO: Memoize baseBfs
-    if (res > 0) {
-      final pathMat = rooms[id]!.recursive
-          .map<List<Map<(Position, Position), int>>>(
-            (e) => e
-                .map<Map<(Position, Position), int>>((id) => paths(id, res - 1))
-                .toList(),
-          )
-          .toList();
-      final aux = pathMat.first.first.keys.first;
-      final int currN =
-          pathMat.length *
-          max(max(aux.$1.x, aux.$1.y), max(aux.$2.x, aux.$2.y));
-      final Set<Position> entries = {};
-      final Set<Position> entries = List.generate(
-        n,
-        (k) => {(x: 0, y: k), (x: k, y: 0), (x: n, y: k), (x: k, y: n)},
-      ).fold<Set<Position>>({}, (a, b) => {...a, ...b});
-      Map<(Position, Position), int> pathsBfs(Position entry) {
-        // The Position is a coordinate in the path matrix
-        final List<(Position, int)> q = [(entry, 0)];
-        final visited = <Position>{};
-        final r = <(Position, Position), int>{};
-        bool isBorder(Position p) =>
-            p.x == 0 ||
-            p.x == pathMat.length ||
-            p.y == 0 ||
-            p.y == pathMat.length;
-        Set<(Position, int)> possibleMoves(Position p) {
-        final idx = (x: p.x%);
-          final localPaths = pathMat[p.y][p.x];
-          final surroundingPaths = [
-            if (p.y + 1 < pathMat.length) pathMat[p.y + 1][p.x],
-            if (p.y > 0) pathMat[p.y - 1][p.x],
-            if (p.x + 1 < pathMat[p.y].length) pathMat[p.y][p.x + 1],
-            if (p.x > 0) pathMat[p.y][p.x - 1],
-          ].fold<Map<(Position, Position), int>>({}, (a, b) => {...a, ...b});
-          return localPaths.keys.fold(
-            <(Position, int)>{},
-            (a, p1) => {
-              ...a,
-              ...surroundingPaths.keys.fold(
-                <(Position, int)>{},
-                (a, p2) => {...a},
-              ),
-            },
-          );
-          // check paths which connect with adjacent paths
-        }
+  final Map<({String id, int res}), PathCosts> pathsMem = {};
 
-        while (q.isNotEmpty) {
-          final curr = q.removeLast();
-          if (isBorder(curr.$1)) {
-            if (r[(entry, curr.$1)] == null || r[(entry, curr.$1)]! > curr.$2) {
-              r[(entry, curr.$1)] = curr.$2;
-            }
-          }
-          visited.add(curr.$1);
-          q.addAll(possibleMoves(curr.$1).map((m) => (m.$1, curr.$2 + m.$2)));
+  /// res = recursive extensions
+  PathCosts paths(String id, int res) {
+    // Paths memoization
+    if (pathsMem[(id: id, res: res)] != null)
+      return pathsMem[(id: id, res: res)]!;
+    // Base case
+    if (res == 0) {
+      final result = baseBfs(id);
+      pathsMem[(id: id, res: res)] = result;
+      return result;
+    }
+    ;
+    final pathMat = rooms[id]!.recursive
+        .map<List<PathCosts>>(
+          (e) => e.map<PathCosts>((id) => paths(id, res - 1)).toList(),
+        )
+        .toList();
+    final currN = pathMat.first.first.labDimension;
+    final Set<Position> entries = List.generate(
+      pathMat.length,
+      (k) => {
+        ...pathEndsWhere(
+          pathMat[0][k],
+          (p) => p.y == 0,
+        ).map<Position>((p) => (x: p.x + currN * k, y: p.y)),
+        ...pathEndsWhere(
+          pathMat[k][0],
+          (p) => p.x == 0,
+        ).map<Position>((p) => (x: p.x, y: p.y + currN * k)),
+        ...pathEndsWhere(
+          pathMat[pathMat.length - 1][k],
+          (p) => p.y == currN - 1,
+        ).map<Position>(
+          (p) => (x: p.x + k * currN, y: p.y + currN * (pathMat.length - 1)),
+        ),
+        ...pathEndsWhere(
+          pathMat[k][pathMat.length - 1],
+          (p) => p.x == currN - 1,
+        ).map<Position>(
+          (p) => (x: p.x + (pathMat.length - 1) * currN, y: p.y + currN * k),
+        ),
+      },
+    ).fold(<Position>{}, (a, b) => {...a, ...b});
+    PathCosts pathsBfs(Position entry) {
+      // The Position is a coordinate in the path matrix
+      final List<(Position, int)> q = [(entry, 0)];
+      final visited = <Position>{};
+      final PathCosts r = (labDimension: currN * pathMat.length, paths: {});
+      bool isBorder(Position p) =>
+          p.x == 0 ||
+          p.x == pathMat.length ||
+          p.y == 0 ||
+          p.y == pathMat.length;
+      Set<(Position, int)> possibleMoves(Position p) {
+        final idx = (x: p.x ~/ currN, y: p.y ~/ currN);
+        final offset = (x: p.x % currN, y: p.y % currN);
+        final localPaths = pathMat[idx.y][idx.x];
+        final r = <(Position, int)>{};
+        for (final dest in localPaths.paths[offset]!.keys) {
+          final cost = localPaths.paths[offset]![dest]!;
+          final surroundingPaths = [
+            if (idx.y + 1 < pathMat.length)
+              pathEndsWhere(
+                pathMat[idx.y + 1][idx.x],
+                (p) => p.y == 0 && dest.y == currN - 1,
+              ),
+            if (idx.y > 0)
+              pathEndsWhere(
+                pathMat[idx.y - 1][idx.x],
+                (p) => p.y == currN - 1 && dest.y == 0,
+              ),
+            if (idx.x + 1 < pathMat[idx.y].length)
+              pathEndsWhere(
+                pathMat[idx.y][idx.x + 1],
+                (p) => p.x == 0 && dest.x == currN - 1,
+              ),
+            if (idx.x > 0)
+              pathEndsWhere(
+                pathMat[idx.y][idx.x - 1],
+                (p) => p.x == currN - 1 && dest.x == 0,
+              ),
+          ];
+          r.addAll(
+            surroundingPaths.fold<Set<(Position, int)>>(
+              {},
+              (a, b) => {...a, ...b.map<(Position, int)>((p) => (p, cost))},
+            ),
+          );
         }
+        // Check paths which connect with adjacent paths
         return r;
       }
 
-      return entries
-          .map(pathsBfs)
-          .fold<Map<(Position, Position), int>>(
-            {},
-            (a, b) => {
-              ...a,
-              ...Map.fromEntries(
-                b.keys.map(
-                  (key) => MapEntry(
-                    key,
-                    min(a[key] ?? maxInteger, b[key] ?? maxInteger),
-                  ),
-                ),
-              ),
-            },
-          );
-    } else {
-      return baseBfs(id);
+      while (q.isNotEmpty) {
+        final curr = q.removeLast();
+        if (isBorder(curr.$1)) {
+          if (r.paths[entry]?[curr.$1] == null ||
+              r.paths[entry]![curr.$1]! > curr.$2) {
+            r.paths[entry]![curr.$1] = curr.$2;
+          }
+        }
+        visited.add(curr.$1);
+        q.addAll(possibleMoves(curr.$1).map((m) => (m.$1, curr.$2 + m.$2)));
+      }
+      return r;
     }
+
+    final result = entries.map(pathsBfs).fold<PathCosts>((
+      labDimension: 0,
+      paths: {},
+    ), mergePathCosts);
+    applyPathSymmetry(result);
+    pathsMem[(id: id, res: res)] = result;
+    return result;
   }
 
   bool validPath((Position, Position) p) =>
       (p.$1.x == 0 && p.$2.x == totalM) || (p.$1.x == 0 && p.$2.x == totalM);
-  return paths('T', 8).entries.fold<int>(
+  return paths('T', 8).paths.entries.fold<int>(
     maxInteger,
-    (a, b) => validPath(b.key) && b.value < a ? b.value : a,
+    (a, entry) => entry.value.keys.fold<int>(
+      maxInteger,
+      (a, dest) => validPath((entry.key, dest)) && entry.value[dest]! < a
+          ? entry.value[dest]!
+          : a,
+    ),
   );
+}
+
+typedef PathCosts = ({
+  /// Relative positions
+  Map<Position, Map<Position, int>> paths,
+  int labDimension,
+});
+Set<Position> pathEndsWhere(PathCosts p, bool Function(Position) cond) {
+  final r = <Position>{};
+  for (final origin in p.paths.keys) {
+    for (final dest in p.paths[origin]!.keys) {
+      if (cond(origin)) r.add(origin);
+      if (cond(dest)) r.add(dest);
+    }
+  }
+  return r;
+}
+
+Set<(Position, Position, int)> pathsWhere(
+  PathCosts p,
+  bool Function(Position, Position, int) cond,
+) {
+  final r = <(Position, Position, int)>{};
+  for (final origin in p.paths.keys) {
+    for (final dest in p.paths[origin]!.keys) {
+      final condR = cond(origin, dest, p.paths[origin]![dest]!);
+      if (condR) r.add((origin, dest, p.paths[origin]![dest]!));
+    }
+  }
+  return r;
+}
+
+void applyPathSymmetry(PathCosts p) {
+  for (final origin in p.paths.keys) {
+    for (final dest in p.paths[origin]!.keys) {
+      p.paths[dest] ??= {};
+      p.paths[dest]![origin] = p.paths[origin]![dest]!;
+    }
+  }
+}
+
+PathCosts mergePathCosts(PathCosts a, PathCosts b) {
+  final Map<Position, Map<Position, int>> paths = {};
+  for (final origin in b.paths.keys) {
+    paths[origin] ??= {};
+    for (final dest in b.paths[origin]!.keys) {
+      paths[origin]![dest] = min(
+        a.paths[origin]?[dest] ?? maxInteger,
+        b.paths[origin]![dest]!,
+      );
+    }
+  }
+  for (final origin in a.paths.keys) {
+    paths[origin] ??= {};
+    for (final dest in a.paths[origin]!.keys) {
+      paths[origin]![dest] = min(
+        b.paths[origin]?[dest] ?? maxInteger,
+        a.paths[origin]![dest]!,
+      );
+    }
+  }
+  return (paths: paths, labDimension: max(a.labDimension, b.labDimension));
 }
 
 int minimumSteps_2(Map<String, Room> rooms) {
@@ -201,7 +292,6 @@ int minimumSteps_2(Map<String, Room> rooms) {
     totalExp,
     (i) => pow(m, i + 1).toInt(),
   );
-  final int totalN = pow(n, recExp + 2).toInt();
   final int totalM = pow(m, recExp + 2).toInt();
 
   final Map<Position, List<List<CellType>>> mundanePosM = {};
