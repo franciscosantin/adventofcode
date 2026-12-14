@@ -8,6 +8,8 @@ void main(List<String> args) {
   final rawData = file.readAsStringSync();
   final lines = rawData.split('\n');
   final rooms = parseRaw(lines);
+  final int result = minimumSteps(rooms);
+  print(result);
 }
 
 void testAll() {
@@ -31,60 +33,57 @@ bool test(String path, int expected) {
 }
 
 int minimumSteps(Map<String, Room> rooms) {
-  final int n = rooms['T']!.mundane.length;
   PathCosts baseBfs(String id) {
     final lab = rooms[id]!.mundane;
-    final Set<Position> entries =
-        List.generate(
-              lab.length,
-              (k) => {
-                (x: 0, y: k),
-                (x: k, y: 0),
-                (x: n - 1, y: k),
-                (x: k, y: n - 1),
-              },
-            )
-            .fold<Set<Position>>({}, (a, b) => {...a, ...b})
-            .where((p) => lab[p.y][p.x] == CellType.path)
-            .toSet();
+    final labN = lab.length;
+    final labM = lab[0].length;
+    bool isBorder(Position p) =>
+        p.x == 0 || p.x == labM - 1 || p.y == 0 || p.y == labN - 1;
+    final entries = <Position>{};
+    for (int y = 0; y < labN; y++) {
+      for (int x = 0; x < labM; x++) {
+        final p = (x: x, y: y);
+        if (isBorder(p) && lab[y][x] == CellType.path) entries.add(p);
+      }
+    }
+
     PathCosts findPathsFromEntry(Position entry) {
       final q = <(Position, int)>[(entry, 0)];
       final visited = <Position>{entry};
       final r = <Position, Map<Position, int>>{};
-      const Set<Position> moves = {
+      const moves = <Position>[
         (x: -1, y: 0),
         (x: 1, y: 0),
         (x: 0, y: -1),
         (x: 0, y: 1),
-      };
+      ];
       bool withinBounds(Position p) =>
-          p.x >= 0 && p.x < n && p.y >= 0 && p.y < n;
-      Set<Position> possibleMoves(Position p) => moves
-          .map((m) => (x: p.x + m.x, y: p.y + m.y))
-          .where(withinBounds)
-          .where((e) => !visited.contains(e))
-          .where((p) => lab[p.y][p.x] == CellType.path)
-          .toSet();
-      bool isBorder(Position p) => p.x == 0 || p.x == n || p.y == 0 || p.y == n;
+          p.x >= 0 && p.x < labM && p.y >= 0 && p.y < labN;
+
       while (q.isNotEmpty) {
         final curr = q.removeAt(0);
         if (isBorder(curr.$1) && curr.$1 != entry) {
-          if (r[entry] == null ||
-              (r[entry]![curr.$1] ?? maxInteger) > curr.$2) {
+          final prev = r[entry]?[curr.$1];
+          if (prev == null || prev > curr.$2) {
             r[entry] ??= {};
             r[entry]![curr.$1] = curr.$2;
           }
         }
-        final nextMoves = possibleMoves(curr.$1);
-        visited.addAll(nextMoves);
-        q.addAll(nextMoves.map((e) => (e, curr.$2 + 1)));
+        for (final m in moves) {
+          final next = (x: curr.$1.x + m.x, y: curr.$1.y + m.y);
+          if (!withinBounds(next)) continue;
+          if (visited.contains(next)) continue;
+          if (lab[next.y][next.x] != CellType.path) continue;
+          visited.add(next);
+          q.add((next, curr.$2 + 1));
+        }
       }
-      return (paths: r, labDimension: lab.length);
+      return (paths: r, labDimension: labN);
     }
 
     var result = entries.map(findPathsFromEntry).fold<PathCosts>((
-      labDimension: 0,
-      paths: {},
+      labDimension: labN,
+      paths: <Position, Map<Position, int>>{},
     ), mergePathCosts);
     result = applyPathSymmetry(result);
     return result;
@@ -106,97 +105,122 @@ int minimumSteps(Map<String, Room> rooms) {
     ;
     final pathMat = rooms[id]!.recursive
         .map<List<PathCosts>>(
-          (e) => e.map<PathCosts>((id) => paths(id, res - 1)).toList(),
+          (row) => row.map<PathCosts>((rid) => paths(rid, res - 1)).toList(),
         )
         .toList();
     final currN = pathMat.first.first.labDimension;
-    final Set<Position> entries = List.generate(
-      pathMat.length,
-      (k) => {
-        ...pathEndsWhere(
+    final totalDim = currN * pathMat.length;
+    Position toGlobal(int gx, int gy, Position local) =>
+        (x: gx * currN + local.x, y: gy * currN + local.y);
+    bool isGlobalBorder(Position p) =>
+        p.x == 0 || p.x == totalDim - 1 || p.y == 0 || p.y == totalDim - 1;
+
+    final entries = <Position>{};
+    for (int k = 0; k < pathMat.length; k++) {
+      entries.addAll(
+        pathEndsWhere(
           pathMat[0][k],
           (p) => p.y == 0,
-        ).map<Position>((p) => (x: p.x + currN * k, y: p.y)),
-        ...pathEndsWhere(
+        ).map((p) => toGlobal(k, 0, p)),
+      );
+      entries.addAll(
+        pathEndsWhere(
           pathMat[k][0],
           (p) => p.x == 0,
-        ).map<Position>((p) => (x: p.x, y: p.y + currN * k)),
-        ...pathEndsWhere(
+        ).map((p) => toGlobal(0, k, p)),
+      );
+      entries.addAll(
+        pathEndsWhere(
           pathMat[pathMat.length - 1][k],
           (p) => p.y == currN - 1,
-        ).map<Position>(
-          (p) => (x: p.x + k * currN, y: p.y + currN * (pathMat.length - 1)),
-        ),
-        ...pathEndsWhere(
+        ).map((p) => toGlobal(k, pathMat.length - 1, p)),
+      );
+      entries.addAll(
+        pathEndsWhere(
           pathMat[k][pathMat.length - 1],
           (p) => p.x == currN - 1,
-        ).map<Position>(
-          (p) => (x: p.x + (pathMat.length - 1) * currN, y: p.y + currN * k),
-        ),
-      },
-    ).fold(<Position>{}, (a, b) => {...a, ...b});
+        ).map((p) => toGlobal(pathMat.length - 1, k, p)),
+      );
+    }
+
     PathCosts pathsBfs(Position entry) {
-      // The Position is a coordinate in the path matrix
-      final List<(Position, int)> q = [(entry, 0)];
-      final visited = <Position>{entry};
-      final PathCosts r = (labDimension: currN * pathMat.length, paths: {});
-      bool isBorder(Position p) =>
-          p.x == 0 ||
-          p.x == (currN * pathMat.length) - 1 ||
-          p.y == 0 ||
-          p.y == (currN * pathMat.length) - 1;
-      Set<(Position, int)> possibleMoves(Position p) {
-        final idx = (x: p.x ~/ currN, y: p.y ~/ currN);
-        final offset = (x: p.x % currN, y: p.y % currN);
-        final localPaths = pathMat[idx.y][idx.x];
-        final r = <(Position, int)>{};
-        for (final dest in localPaths.paths[offset]!.keys) {
-          final cost = localPaths.paths[offset]![dest]!;
-          final surroundingPaths = [
-            if (idx.y + 1 < pathMat.length)
-              pathEndsWhere(
-                pathMat[idx.y + 1][idx.x],
-                (p) => p.y == 0 && dest.y == currN - 1 && p.x == dest.x,
-              ),
-            if (idx.y > 0)
-              pathEndsWhere(
-                pathMat[idx.y - 1][idx.x],
-                (p) => p.y == currN - 1 && dest.y == 0 && p.x == dest.x,
-              ),
-            if (idx.x + 1 < pathMat[idx.y].length)
-              pathEndsWhere(
-                pathMat[idx.y][idx.x + 1],
-                (p) => p.x == 0 && dest.x == currN - 1 && p.y == dest.y,
-              ),
-            if (idx.x > 0)
-              pathEndsWhere(
-                pathMat[idx.y][idx.x - 1],
-                (p) => p.x == currN - 1 && dest.x == 0 && p.y == dest.y,
-              ),
-          ];
-          r.addAll(
-            surroundingPaths.fold<Set<(Position, int)>>(
-              {},
-              (a, b) => {...a, ...b.map<(Position, int)>((p) => (p, cost + 1))},
-            ),
-          );
-        }
-        // Check paths which connect with adjacent paths
-        return r;
+      // Dijkstra over border/entry points in global coordinates.
+      final dist = <Position, int>{entry: 0};
+      final pq = <(Position, int)>[(entry, 0)];
+      final r = (
+        labDimension: totalDim,
+        paths: <Position, Map<Position, int>>{},
+      );
+
+      void push(Position p, int d) {
+        final prev = dist[p];
+        if (prev != null && prev <= d) return;
+        dist[p] = d;
+        pq.add((p, d));
       }
 
-      while (q.isNotEmpty) {
-        final curr = q.removeAt(0);
-        if (isBorder(curr.$1)) {
-          if (r.paths[entry]?[curr.$1] == null ||
-              r.paths[entry]![curr.$1]! > curr.$2) {
-            r.paths[entry] ??= {};
+      while (pq.isNotEmpty) {
+        // Small PQ: pop min cost (graphs are small).
+        var minIdx = 0;
+        for (var i = 1; i < pq.length; i++) {
+          if (pq[i].$2 < pq[minIdx].$2) minIdx = i;
+        }
+        final curr = pq.removeAt(minIdx);
+        final best = dist[curr.$1];
+        if (best == null || curr.$2 != best) continue;
+        if (isGlobalBorder(curr.$1) && curr.$1 != entry) {
+          r.paths[entry] ??= {};
+          final prev = r.paths[entry]![curr.$1];
+          if (prev == null || prev > curr.$2)
             r.paths[entry]![curr.$1] = curr.$2;
+        }
+
+        final gx = curr.$1.x ~/ currN;
+        final gy = curr.$1.y ~/ currN;
+        final offset = (x: curr.$1.x % currN, y: curr.$1.y % currN);
+        final local = pathMat[gy][gx];
+        final localDests = local.paths[offset];
+        if (localDests == null) continue;
+        for (final dest in localDests.keys) {
+          final nd = curr.$2 + localDests[dest]!;
+          final gDest = toGlobal(gx, gy, dest);
+          // Reaching a border point inside the same block.
+          push(gDest, nd);
+
+          // Crossing into adjacent blocks through matching openings.
+          if (dest.y == 0 && gy > 0) {
+            for (final p in pathEndsWhere(
+              pathMat[gy - 1][gx],
+              (pp) => pp.y == currN - 1 && pp.x == dest.x,
+            )) {
+              push(toGlobal(gx, gy - 1, p), nd + 1);
+            }
+          }
+          if (dest.y == currN - 1 && gy + 1 < pathMat.length) {
+            for (final p in pathEndsWhere(
+              pathMat[gy + 1][gx],
+              (pp) => pp.y == 0 && pp.x == dest.x,
+            )) {
+              push(toGlobal(gx, gy + 1, p), nd + 1);
+            }
+          }
+          if (dest.x == 0 && gx > 0) {
+            for (final p in pathEndsWhere(
+              pathMat[gy][gx - 1],
+              (pp) => pp.x == currN - 1 && pp.y == dest.y,
+            )) {
+              push(toGlobal(gx - 1, gy, p), nd + 1);
+            }
+          }
+          if (dest.x == currN - 1 && gx + 1 < pathMat[gy].length) {
+            for (final p in pathEndsWhere(
+              pathMat[gy][gx + 1],
+              (pp) => pp.x == 0 && pp.y == dest.y,
+            )) {
+              push(toGlobal(gx + 1, gy, p), nd + 1);
+            }
           }
         }
-        final nextMoves = possibleMoves(curr.$1);
-        visited.addAll(nextMoves.map((p) => p.$1));
-        q.addAll(nextMoves.map((m) => (m.$1, curr.$2 + m.$2)));
       }
       return r;
     }
@@ -210,17 +234,17 @@ int minimumSteps(Map<String, Room> rooms) {
     return result;
   }
 
-  final rootPaths = paths('T', 8);
+  final rootPaths = paths('T', 9);
   bool validPath((Position, Position) p) =>
       (p.$1.x == 0 && p.$2.x == rootPaths.labDimension - 1) ||
       (p.$2.x == 0 && p.$1.x == rootPaths.labDimension - 1);
   return rootPaths.paths.entries.fold<int>(
     maxInteger,
-    (a, entry) => entry.value.keys.fold<int>(
-      a,
-      (a, dest) => validPath((entry.key, dest)) && entry.value[dest]! < a
+    (best, entry) => entry.value.keys.fold<int>(
+      best,
+      (b, dest) => validPath((entry.key, dest)) && entry.value[dest]! < b
           ? entry.value[dest]!
-          : a,
+          : b,
     ),
   );
 }
@@ -292,7 +316,7 @@ PathCosts mergePathCosts(PathCosts a, PathCosts b) {
 }
 
 int minimumSteps_2(Map<String, Room> rooms) {
-  // Find minimum steps from left column to right
+  // Find minimum steps from left column to right (brute-force / experimental).
   const int recExp = 8;
   const int totalExp = 9;
   final int n = rooms['T']!.recursive.length;
@@ -305,24 +329,26 @@ int minimumSteps_2(Map<String, Room> rooms) {
     totalExp,
     (i) => pow(m, i + 1).toInt(),
   );
-  final int totalM = pow(m, recExp + 2).toInt();
+  final int totalM = mPowers[totalExp - 1];
 
   final Map<Position, List<List<CellType>>> mundanePosM = {};
   CellType? mapPosition(Position p) {
     if (p.x < 0 || p.y < 0) return null;
-    final mund = mundanePosM[(x: p.x - p.x % m, y: p.y - p.y % n)];
-    if (mund != null) return mund[p.y % n][p.x % m];
-    final Room initial = rooms['T']!;
-    Room next = initial;
-    for (int i = 0; i < recExp; i++) {
-      next = rooms[next.recursive[p.y % n][p.x % m]]!;
+    final block = (x: p.x - p.x % m, y: p.y - p.y % n);
+    final cached = mundanePosM[block];
+    if (cached != null) return cached[p.y % n][p.x % m];
+    Room next = rooms['T']!;
+    for (int i = recExp - 1; i >= 0; i--) {
+      final rx = (p.x ~/ mPowers[i]) % m;
+      final ry = (p.y ~/ nPowers[i]) % n;
+      next = rooms[next.recursive[ry][rx]]!;
     }
-    mundanePosM[(x: p.x - p.x % m, y: p.y - p.y % n)] = next.mundane;
+    mundanePosM[block] = next.mundane;
     return next.mundane[p.y % n][p.x % m];
   }
 
   Set<Position> startingPoints() {
-    final Set<Position> r = {};
+    final r = <Position>{};
     for (int i = 0; i < nPowers[totalExp - 1]; i++) {
       if (mapPosition((x: 0, y: i)) == CellType.path) {
         r.add((x: 0, y: i));
@@ -332,36 +358,39 @@ int minimumSteps_2(Map<String, Room> rooms) {
   }
 
   int minimumPath(Position start) {
-    List<(Position, int)> q = [(start, 0)];
-    const Set<Position> moves = {
+    final q = <(Position, int)>[(start, 0)];
+    const moves = <Position>[
       (x: -1, y: 0),
       (x: 1, y: 0),
       (x: 0, y: -1),
       (x: 0, y: 1),
-    };
-    Set<Position> visited = {};
+    ];
+    final visited = <Position>{start};
     bool withinBounds(Position p) =>
         p.x >= 0 &&
         p.x < mPowers[totalExp - 1] &&
         p.y >= 0 &&
         p.y < nPowers[totalExp - 1];
-    Set<Position> possibleMoves(Position p) => moves
-        .map((m) => (x: p.x + m.x, y: p.y + m.y))
-        .where(withinBounds)
-        .where((e) => !visited.contains(e))
-        .where((e) => mapPosition(e) == CellType.path)
-        .toSet();
     int r = maxInteger;
     while (q.isNotEmpty) {
-      final (Position, int) curr = q.removeLast();
-      visited.add(curr.$1);
+      final curr = q.removeAt(0);
       if (curr.$1.x == totalM - 1) r = min(r, curr.$2);
-      q.addAll(possibleMoves(curr.$1).map((e) => (e, curr.$2 + 1)));
+      for (final m in moves) {
+        final next = (x: curr.$1.x + m.x, y: curr.$1.y + m.y);
+        if (!withinBounds(next)) continue;
+        if (visited.contains(next)) continue;
+        if (mapPosition(next) != CellType.path) continue;
+        visited.add(next);
+        q.add((next, curr.$2 + 1));
+      }
     }
     return r;
   }
 
-  return startingPoints().fold(maxInteger, (a, b) => min(a, minimumPath(b)));
+  return startingPoints().fold<int>(
+    maxInteger,
+    (a, b) => min(a, minimumPath(b)),
+  );
 }
 
 final int maxInteger = double.maxFinite.toInt();
