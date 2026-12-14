@@ -32,7 +32,6 @@ bool test(String path, int expected) {
 
 int minimumSteps(Map<String, Room> rooms) {
   final int n = rooms['T']!.mundane.length;
-  final totalM = pow(n, 10).toInt();
   PathCosts baseBfs(String id) {
     final lab = rooms[id]!.mundane;
     final Set<Position> entries =
@@ -50,7 +49,7 @@ int minimumSteps(Map<String, Room> rooms) {
             .toSet();
     PathCosts findPathsFromEntry(Position entry) {
       final q = <(Position, int)>[(entry, 0)];
-      final visited = <Position>{};
+      final visited = <Position>{entry};
       final r = <Position, Map<Position, int>>{};
       const Set<Position> moves = {
         (x: -1, y: 0),
@@ -68,8 +67,7 @@ int minimumSteps(Map<String, Room> rooms) {
           .toSet();
       bool isBorder(Position p) => p.x == 0 || p.x == n || p.y == 0 || p.y == n;
       while (q.isNotEmpty) {
-        final curr = q.removeLast();
-        visited.add(curr.$1);
+        final curr = q.removeAt(0);
         if (isBorder(curr.$1) && curr.$1 != entry) {
           if (r[entry] == null ||
               (r[entry]![curr.$1] ?? maxInteger) > curr.$2) {
@@ -77,7 +75,9 @@ int minimumSteps(Map<String, Room> rooms) {
             r[entry]![curr.$1] = curr.$2;
           }
         }
-        q.addAll(possibleMoves(curr.$1).map((e) => (e, curr.$2 + 1)));
+        final nextMoves = possibleMoves(curr.$1);
+        visited.addAll(nextMoves);
+        q.addAll(nextMoves.map((e) => (e, curr.$2 + 1)));
       }
       return (paths: r, labDimension: lab.length);
     }
@@ -138,13 +138,13 @@ int minimumSteps(Map<String, Room> rooms) {
     PathCosts pathsBfs(Position entry) {
       // The Position is a coordinate in the path matrix
       final List<(Position, int)> q = [(entry, 0)];
-      final visited = <Position>{};
+      final visited = <Position>{entry};
       final PathCosts r = (labDimension: currN * pathMat.length, paths: {});
       bool isBorder(Position p) =>
           p.x == 0 ||
-          p.x == pathMat.length ||
+          p.x == (currN * pathMat.length) - 1 ||
           p.y == 0 ||
-          p.y == pathMat.length;
+          p.y == (currN * pathMat.length) - 1;
       Set<(Position, int)> possibleMoves(Position p) {
         final idx = (x: p.x ~/ currN, y: p.y ~/ currN);
         final offset = (x: p.x % currN, y: p.y % currN);
@@ -186,7 +186,7 @@ int minimumSteps(Map<String, Room> rooms) {
       }
 
       while (q.isNotEmpty) {
-        final curr = q.removeLast();
+        final curr = q.removeAt(0);
         if (isBorder(curr.$1)) {
           if (r.paths[entry]?[curr.$1] == null ||
               r.paths[entry]![curr.$1]! > curr.$2) {
@@ -194,8 +194,9 @@ int minimumSteps(Map<String, Room> rooms) {
             r.paths[entry]![curr.$1] = curr.$2;
           }
         }
-        visited.add(curr.$1);
-        q.addAll(possibleMoves(curr.$1).map((m) => (m.$1, curr.$2 + m.$2)));
+        final nextMoves = possibleMoves(curr.$1);
+        visited.addAll(nextMoves.map((p) => p.$1));
+        q.addAll(nextMoves.map((m) => (m.$1, curr.$2 + m.$2)));
       }
       return r;
     }
@@ -209,12 +210,14 @@ int minimumSteps(Map<String, Room> rooms) {
     return result;
   }
 
+  final rootPaths = paths('T', 8);
   bool validPath((Position, Position) p) =>
-      (p.$1.x == 0 && p.$2.x == totalM) || (p.$1.x == 0 && p.$2.x == totalM);
-  return paths('T', 8).paths.entries.fold<int>(
+      (p.$1.x == 0 && p.$2.x == rootPaths.labDimension - 1) ||
+      (p.$2.x == 0 && p.$1.x == rootPaths.labDimension - 1);
+  return rootPaths.paths.entries.fold<int>(
     maxInteger,
     (a, entry) => entry.value.keys.fold<int>(
-      maxInteger,
+      a,
       (a, dest) => validPath((entry.key, dest)) && entry.value[dest]! < a
           ? entry.value[dest]!
           : a,
@@ -361,7 +364,7 @@ int minimumSteps_2(Map<String, Room> rooms) {
   return startingPoints().fold(maxInteger, (a, b) => min(a, minimumPath(b)));
 }
 
-const int maxInteger = 0x7FFFFFFFFFFFFFFF;
+final int maxInteger = double.maxFinite.toInt();
 
 typedef Position = ({int x, int y});
 
@@ -390,7 +393,7 @@ Map<String, Room> parseRaw(List<String> lines) {
       curr.recursive.add(line.split(''));
     }
   }
-  r[curr.id] = curr;
+  if (curr.mundane.isNotEmpty) r[curr.id] = curr;
   return r;
 }
 
