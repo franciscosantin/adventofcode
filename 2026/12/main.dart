@@ -38,7 +38,12 @@ int minimumSteps(Map<String, Room> rooms) {
     final Set<Position> entries =
         List.generate(
               lab.length,
-              (k) => {(x: 0, y: k), (x: k, y: 0), (x: n, y: k), (x: k, y: n)},
+              (k) => {
+                (x: 0, y: k),
+                (x: k, y: 0),
+                (x: n - 1, y: k),
+                (x: k, y: n - 1),
+              },
             )
             .fold<Set<Position>>({}, (a, b) => {...a, ...b})
             .where((p) => lab[p.y][p.x] == CellType.path)
@@ -77,11 +82,11 @@ int minimumSteps(Map<String, Room> rooms) {
       return (paths: r, labDimension: lab.length);
     }
 
-    final result = entries.map(findPathsFromEntry).fold<PathCosts>((
+    var result = entries.map(findPathsFromEntry).fold<PathCosts>((
       labDimension: 0,
       paths: {},
     ), mergePathCosts);
-    applyPathSymmetry(result);
+    result = applyPathSymmetry(result);
     return result;
   }
 
@@ -151,28 +156,28 @@ int minimumSteps(Map<String, Room> rooms) {
             if (idx.y + 1 < pathMat.length)
               pathEndsWhere(
                 pathMat[idx.y + 1][idx.x],
-                (p) => p.y == 0 && dest.y == currN - 1,
+                (p) => p.y == 0 && dest.y == currN - 1 && p.x == dest.x,
               ),
             if (idx.y > 0)
               pathEndsWhere(
                 pathMat[idx.y - 1][idx.x],
-                (p) => p.y == currN - 1 && dest.y == 0,
+                (p) => p.y == currN - 1 && dest.y == 0 && p.x == dest.x,
               ),
             if (idx.x + 1 < pathMat[idx.y].length)
               pathEndsWhere(
                 pathMat[idx.y][idx.x + 1],
-                (p) => p.x == 0 && dest.x == currN - 1,
+                (p) => p.x == 0 && dest.x == currN - 1 && p.y == dest.y,
               ),
             if (idx.x > 0)
               pathEndsWhere(
                 pathMat[idx.y][idx.x - 1],
-                (p) => p.x == currN - 1 && dest.x == 0,
+                (p) => p.x == currN - 1 && dest.x == 0 && p.y == dest.y,
               ),
           ];
           r.addAll(
             surroundingPaths.fold<Set<(Position, int)>>(
               {},
-              (a, b) => {...a, ...b.map<(Position, int)>((p) => (p, cost))},
+              (a, b) => {...a, ...b.map<(Position, int)>((p) => (p, cost + 1))},
             ),
           );
         }
@@ -185,6 +190,7 @@ int minimumSteps(Map<String, Room> rooms) {
         if (isBorder(curr.$1)) {
           if (r.paths[entry]?[curr.$1] == null ||
               r.paths[entry]![curr.$1]! > curr.$2) {
+            r.paths[entry] ??= {};
             r.paths[entry]![curr.$1] = curr.$2;
           }
         }
@@ -194,11 +200,11 @@ int minimumSteps(Map<String, Room> rooms) {
       return r;
     }
 
-    final result = entries.map(pathsBfs).fold<PathCosts>((
+    var result = entries.map(pathsBfs).fold<PathCosts>((
       labDimension: 0,
       paths: {},
     ), mergePathCosts);
-    applyPathSymmetry(result);
+    result = applyPathSymmetry(result);
     pathsMem[(id: id, res: res)] = result;
     return result;
   }
@@ -246,13 +252,17 @@ Set<(Position, Position, int)> pathsWhere(
   return r;
 }
 
-void applyPathSymmetry(PathCosts p) {
+PathCosts applyPathSymmetry(PathCosts p) {
+  final PathCosts r = (labDimension: p.labDimension, paths: {});
   for (final origin in p.paths.keys) {
     for (final dest in p.paths[origin]!.keys) {
-      p.paths[dest] ??= {};
-      p.paths[dest]![origin] = p.paths[origin]![dest]!;
+      r.paths[origin] ??= {};
+      r.paths[origin]![dest] = p.paths[origin]![dest]!;
+      r.paths[dest] ??= {};
+      r.paths[dest]![origin] = p.paths[origin]![dest]!;
     }
   }
+  return r;
 }
 
 PathCosts mergePathCosts(PathCosts a, PathCosts b) {
